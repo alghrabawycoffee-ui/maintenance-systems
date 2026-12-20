@@ -61,6 +61,14 @@
         .modal-content { background: white; width: 500px; max-width: 90%; border-radius: 8px; padding: 25px; animation: popIn 0.3s ease-out; }
         .modal-header { display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--glpi-border); padding-bottom: 15px; margin-bottom: 20px; }
         .modal-close { background: none; border: none; font-size: 24px; cursor: pointer; color: #777; }
+
+        /* Toggle Switch */
+        .switch { position: relative; display: inline-block; width: 60px; height: 30px; }
+        .switch input { opacity: 0; width: 0; height: 0; }
+        .slider { position: absolute; cursor: pointer; inset: 0; background: #ccc; border-radius: 30px; transition: 0.3s; }
+        .slider::before { content: ''; position: absolute; height: 22px; width: 22px; left: 4px; bottom: 4px; background: white; border-radius: 50%; transition: 0.3s; }
+        .switch input:checked + .slider { background: var(--glpi-success); }
+        .switch input:checked + .slider::before { transform: translateX(30px); }
     </style>
 </head>
 <body>
@@ -72,6 +80,7 @@
             <button class="nav-btn" onclick="showTab('tickets', this)"><i class="fas fa-ticket-alt"></i> التذاكر</button>
             <button class="nav-btn" onclick="showTab('assets', this)"><i class="fas fa-desktop"></i> الأصول</button>
             <button class="nav-btn" onclick="showTab('custody', this)"><i class="fas fa-box-open"></i> العهد</button>
+            <button class="nav-btn" onclick="showTab('settings', this)"><i class="fas fa-cog"></i> الإعدادات</button>
         </div>
         <div class="sidebar-footer"><button class="logout-btn" onclick="logout()"><i class="fas fa-sign-out-alt"></i> تسجيل الخروج</button></div>
     </div>
@@ -143,10 +152,60 @@
                     <table id="tbl-admin-custody"><thead><tr><th>الأصل</th><th>الكود</th><th>الفرع</th><th>الحالة</th><th>الإجراءات</th></tr></thead><tbody></tbody></table>
                 </div>
             </div>
+
+            <!-- 6. الإعدادات -->
+            <div id="tab-settings" class="tab">
+                <div class="page-title"><span><i class="fas fa-cog"></i> إعدادات النظام</span></div>
+
+                <div class="table-container">
+                    <div class="table-header"><span>بيانات الشركة</span></div>
+                    <div style="padding:20px;">
+                        <div class="form-group">
+                            <label class="form-label">اسم الشركة</label>
+                            <input type="text" id="set-company-name" class="form-control">
+                        </div>
+                        <div class="form-group">
+                            <label class="form-label">اللوجو الحالي</label>
+                            <div style="margin-bottom:10px;">
+                                <img id="set-logo-preview" src="logo.jpg" alt="Logo" style="height:80px; border:1px solid #ddd; border-radius:6px; padding:5px; background:#fff;">
+                            </div>
+                            <label class="form-label">رفع لوجو جديد</label>
+                            <input type="file" id="set-logo-file" class="form-control" accept="image/*">
+                        </div>
+                        <button class="btn btn-primary" onclick="saveCompanySettings()">
+                            <i class="fas fa-save"></i> حفظ بيانات الشركة
+                        </button>
+                    </div>
+                </div>
+
+                <div class="table-container">
+                    <div class="table-header"><span>إعدادات الميزات</span></div>
+                    <div style="padding:20px;">
+                        <div style="display:flex; align-items:center; justify-content:space-between; padding:15px; border:1px solid var(--glpi-border); border-radius:6px; margin-bottom:15px;">
+                            <div>
+                                <strong style="color:var(--glpi-navbar);">تفعيل ميزة "الصيانة السابقة"</strong>
+                                <p style="font-size:13px; color:#777; margin-top:4px;">عند التفعيل، يظهر لمسئول الصيانة تاب لتسجيل الصيانات القديمة غير المسجلة.</p>
+                            </div>
+                            <label class="switch">
+                                <input type="checkbox" id="set-retroactive" onchange="saveRetroactiveSetting()">
+                                <span class="slider"></span>
+                            </label>
+                        </div>
+
+                        <div class="form-group">
+                            <label class="form-label">مدة التحديث التلقائي (بالثواني)</label>
+                            <input type="number" id="set-refresh" class="form-control" min="5" max="300" value="15">
+                        </div>
+                        <button class="btn btn-primary" onclick="saveRefreshSetting()">
+                            <i class="fas fa-save"></i> حفظ إعدادات التحديث
+                        </button>
+                    </div>
+                </div>
+            </div>
         </div>
     </div>
 
-    <!-- Modals (نفس القديمة) -->
+    <!-- Modals -->
     <div id="branch-modal" class="modal">
         <div class="modal-content">
             <div class="modal-header"><h3 id="branch-modal-title">إضافة فرع</h3><button class="modal-close" onclick="document.getElementById('branch-modal').style.display='none'">&times;</button></div>
@@ -196,6 +255,7 @@
             
             document.getElementById('header-username').innerText = userProfile.full_name;
             loadData();
+            loadSettings();
             autoRefreshInterval = setInterval(loadData, 15000);
         }
         init();
@@ -209,7 +269,48 @@
             if(btn) btn.classList.add('active');
             if(window.innerWidth <= 768) document.getElementById('sidebar').classList.remove('active');
         }
-        window.manualRefresh = () => { loadData(); showToast('تم تحديث البيانات', 'success'); }
+        window.manualRefresh = () => { loadData(); loadSettings(); showToast('تم تحديث البيانات', 'success'); }
+
+        // --- الإعدادات ---
+        async function loadSettings() {
+            const { data } = await supabase.from('settings').select('*').eq('id', 1).single();
+            if(!data) return;
+            document.getElementById('set-company-name').value = data.company_name || 'بن الغرباوي';
+            document.getElementById('set-logo-preview').src = data.logo_url || 'logo.jpg';
+            document.getElementById('set-retroactive').checked = !!data.retroactive_enabled;
+            document.getElementById('set-refresh').value = data.auto_refresh_seconds || 15;
+        }
+
+        window.saveCompanySettings = async () => {
+            const name = document.getElementById('set-company-name').value.trim();
+            if(!name) return showToast('اكتب اسم الشركة', 'error');
+
+            let logoUrl = document.getElementById('set-logo-preview').src;
+            const file = document.getElementById('set-logo-file').files[0];
+
+            if(file) {
+                const fileName = `logo_${Date.now()}.${file.name.split('.').pop()}`;
+                const { error } = await supabase.storage.from('logos').upload(fileName, file);
+                if(error) return showToast('خطأ في رفع اللوجو: ' + error.message, 'error');
+                logoUrl = supabase.storage.from('logos').getPublicUrl(fileName).data.publicUrl;
+            }
+
+            await supabase.from('settings').update({ company_name: name, logo_url: logoUrl }).eq('id', 1);
+            document.getElementById('set-logo-preview').src = logoUrl;
+            showToast('تم حفظ بيانات الشركة', 'success');
+        };
+
+        window.saveRetroactiveSetting = async () => {
+            const enabled = document.getElementById('set-retroactive').checked;
+            await supabase.from('settings').update({ retroactive_enabled: enabled }).eq('id', 1);
+            showToast(enabled ? 'تم تفعيل ميزة الصيانة السابقة' : 'تم تعطيل ميزة الصيانة السابقة', 'success');
+        };
+
+        window.saveRefreshSetting = async () => {
+            const sec = parseInt(document.getElementById('set-refresh').value) || 15;
+            await supabase.from('settings').update({ auto_refresh_seconds: sec }).eq('id', 1);
+            showToast('تم حفظ إعدادات التحديث', 'success');
+        };
 
         // --- الإشعارات ---
         window.toggleNotifDropdown = () => {
@@ -249,7 +350,6 @@
         }
 
         async function loadData() {
-            // الفروع
             const { data: branches } = await supabase.from('branches').select('*').order('id');
             const tbodyB = document.querySelector('#tbl-branches tbody'); tbodyB.innerHTML = '';
             branches?.forEach(b => {
@@ -267,7 +367,6 @@
             const branchOptions = branches.map(b => `<option value="${b.id}">${b.name}</option>`).join('');
             document.getElementById('user-branch').innerHTML = branchOptions;
 
-            // المستخدمين
             const { data: users } = await supabase.from('profiles').select('*, branches(name)').order('created_at');
             const tbodyU = document.querySelector('#tbl-users tbody'); tbodyU.innerHTML = '';
             users?.forEach(u => {
@@ -285,7 +384,6 @@
                 </tr>`;
             });
 
-            // التذاكر (تحكم كامل)
             const { data: tickets } = await supabase.from('tickets').select('*, assets(name), branches(name)').order('id', {ascending:false});
             allTickets = tickets || [];
             const tbodyT = document.querySelector('#tbl-admin-tickets tbody'); tbodyT.innerHTML = '';
@@ -302,7 +400,6 @@
             });
             checkNotifications();
 
-            // الأصول (تحكم كامل)
             const { data: assets } = await supabase.from('assets').select('*, branches(name)').order('id', {ascending:false});
             const tbodyA = document.querySelector('#tbl-admin-assets tbody'); tbodyA.innerHTML = '';
             assets?.forEach(a => {
@@ -315,7 +412,6 @@
                 </tr>`;
             });
 
-            // العهد (تحكم كامل)
             const { data: custody } = await supabase.from('custody_transfers').select('*, branches(name)').order('id', {ascending:false});
             const tbodyC = document.querySelector('#tbl-admin-custody tbody'); tbodyC.innerHTML = '';
             custody?.forEach(c => {
