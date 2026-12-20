@@ -27,7 +27,6 @@
         .top-header { height: 60px; background: var(--glpi-navbar); color: white; display: flex; justify-content: space-between; align-items: center; padding: 0 25px; }
         .user-profile { font-weight: 700; display: flex; align-items: center; gap: 15px; position: relative; }
         
-        /* الإشعارات */
         .notif-btn { background: none; border: none; color: white; font-size: 20px; cursor: pointer; position: relative; margin-left: 15px;}
         .notif-badge { position: absolute; top: -5px; right: -10px; background: var(--glpi-danger); color: white; font-size: 11px; font-weight: bold; border-radius: 50%; padding: 2px 6px; display: none; }
         .notif-dropdown { display: none; position: absolute; top: 40px; left: 0; background: white; color: #333; width: 300px; border-radius: 8px; box-shadow: 0 5px 15px rgba(0,0,0,0.2); z-index: 1000; max-height: 300px; overflow-y: auto; }
@@ -110,6 +109,7 @@
             <button class="nav-btn" onclick="showTab('assets', this)"><i class="fas fa-desktop"></i> كل الأصول</button>
             <button class="nav-btn" onclick="showTab('custody', this)"><i class="fas fa-box-open"></i> إرسال عهدة</button>
             <button class="nav-btn" onclick="showTab('reports', this)"><i class="fas fa-file-excel"></i> التقارير</button>
+            <button class="nav-btn" id="nav-retroactive" style="display:none;" onclick="showTab('retroactive', this)"><i class="fas fa-history"></i> صيانة سابقة</button>
         </div>
         <div class="sidebar-footer"><button class="logout-btn" onclick="logout()"><i class="fas fa-sign-out-alt"></i> تسجيل الخروج</button></div>
     </div>
@@ -290,6 +290,56 @@
                     </table>
                 </div>
             </div>
+
+            <!-- 6. صيانة سابقة -->
+            <div id="tab-retroactive" class="tab">
+                <div class="page-title"><span><i class="fas fa-history"></i> تسجيل صيانة سابقة</span></div>
+                <div class="table-container">
+                    <div class="table-header"><span>بيانات الصيانة القديمة</span></div>
+                    <div style="padding:20px;">
+                        <div class="form-grid">
+                            <div class="form-group">
+                                <label class="form-label">الفرع</label>
+                                <select id="rb-branch" class="form-control"></select>
+                            </div>
+                            <div class="form-group">
+                                <label class="form-label">الأصل (العهدة)</label>
+                                <select id="rb-asset" class="form-control"></select>
+                            </div>
+                            <div class="form-group">
+                                <label class="form-label">تصنيف العطل</label>
+                                <select id="rb-cat" class="form-control">
+                                    <option value="كهرباء">كهرباء</option>
+                                    <option value="تكييف">تكييف</option>
+                                    <option value="سباكة">سباكة</option>
+                                    <option value="شبكات">شبكات</option>
+                                    <option value="أثاث">أثاث</option>
+                                    <option value="أخرى">أخرى</option>
+                                </select>
+                            </div>
+                            <div class="form-group">
+                                <label class="form-label">تاريخ الإصلاح (قديم) - إجباري</label>
+                                <input type="date" id="rb-date" class="form-control">
+                            </div>
+                            <div class="form-group">
+                                <label class="form-label">اسم الفني الذي قام بالإصلاح - إجباري</label>
+                                <input type="text" id="rb-tech" class="form-control" placeholder="اكتب اسم الفني...">
+                            </div>
+                        </div>
+                        <div class="form-group">
+                            <label class="form-label">وصف المشكلة (البلاغ القديم)</label>
+                            <textarea id="rb-desc" class="form-control" rows="2"></textarea>
+                        </div>
+                        <div class="form-group">
+                            <label class="form-label">تفاصيل الإصلاح الذي تم - إجباري</label>
+                            <textarea id="rb-resolution" class="form-control" rows="3" placeholder="مثال: تم تغيير الكومبريسور..."></textarea>
+                        </div>
+                        <button class="btn btn-success" onclick="saveRetroactiveTicket()">
+                            <i class="fas fa-save"></i> حفظ الصيانة السابقة
+                        </button>
+                    </div>
+                </div>
+            </div>
         </div>
     </div>
 
@@ -334,11 +384,25 @@
             document.getElementById('a-branch').innerHTML = optHtml;
             document.getElementById('c-branch').innerHTML = optHtml;
             document.getElementById('r-branch').innerHTML += optHtml;
+            document.getElementById('rb-branch').innerHTML = optHtml;
 
             loadData();
+            loadSystemSettings();
             autoRefreshInterval = setInterval(loadData, 15000); 
         }
         init();
+
+        async function loadSystemSettings() {
+            const { data } = await supabase.from('settings').select('retroactive_enabled, auto_refresh_seconds').eq('id', 1).single();
+            if(!data) return;
+            if(data.retroactive_enabled) {
+                document.getElementById('nav-retroactive').style.display = 'flex';
+            }
+            if(data.auto_refresh_seconds) {
+                clearInterval(autoRefreshInterval);
+                autoRefreshInterval = setInterval(loadData, data.auto_refresh_seconds * 1000);
+            }
+        }
 
         window.logout = async () => { await supabase.auth.signOut(); window.location.replace('index.html'); }
         window.toggleSidebar = () => { document.getElementById('sidebar').classList.toggle('active'); }
@@ -351,7 +415,7 @@
             if(window.innerWidth <= 768) document.getElementById('sidebar').classList.remove('active');
         }
 
-        window.manualRefresh = () => { loadData(); showToast('تم تحديث البيانات بنجاح', 'success'); }
+        window.manualRefresh = () => { loadData(); loadSystemSettings(); showToast('تم تحديث البيانات بنجاح', 'success'); }
 
         // --- الإشعارات ---
         window.toggleNotifDropdown = () => {
@@ -593,7 +657,7 @@
                 resolution_notes: notes,
                 closed_by: userProfile.id, 
                 closed_at: new Date().toISOString(),
-                is_read_by_branch: false // إشعار جديد للفرع
+                is_read_by_branch: false
             }).eq('id', currentTicketId);
             
             document.getElementById('close-modal').style.display = 'none';
@@ -616,6 +680,61 @@
             document.getElementById('c-name').value = ''; document.getElementById('c-code').value = ''; document.getElementById('c-cat').value = '';
             loadData(); showToast('تم إرسال العهدة للفرع', 'success');
         };
+
+        // --- صيانة سابقة ---
+        window.saveRetroactiveTicket = async () => {
+            const branch_id = document.getElementById('rb-branch').value;
+            const asset_id = document.getElementById('rb-asset').value;
+            const category = document.getElementById('rb-cat').value;
+            const date = document.getElementById('rb-date').value;
+            const tech = document.getElementById('rb-tech').value.trim();
+            const desc = document.getElementById('rb-desc').value.trim();
+            const resolution = document.getElementById('rb-resolution').value.trim();
+
+            if(!branch_id || !asset_id) return showToast('اختر الفرع والأصل', 'error');
+            if(!date) return showToast('اختر تاريخ الإصلاح القديم', 'error');
+            if(!tech) return showToast('اكتب اسم الفني', 'error');
+            if(!resolution) return showToast('اكتب تفاصيل الإصلاح', 'error');
+
+            const oldDate = new Date(date + 'T12:00:00').toISOString();
+
+            const { error } = await supabase.from('tickets').insert([{
+                asset_id, branch_id,
+                title: 'صيانة سابقة',
+                description: desc || 'صيانة سابقة مسجلة بأثر رجعي',
+                category, priority: 'normal',
+                status: 'closed',
+                resolution_notes: resolution,
+                maintenance_name: tech,
+                closed_by: userProfile.id,
+                closed_at: oldDate,
+                created_at: oldDate,
+                created_by: userProfile.id,
+                is_read_by_maintenance: true,
+                is_read_by_admin: true,
+                is_read_by_branch: true
+            }]);
+
+            if(error) return showToast('خطأ في الحفظ: ' + error.message, 'error');
+
+            document.getElementById('rb-desc').value = '';
+            document.getElementById('rb-resolution').value = '';
+            document.getElementById('rb-tech').value = '';
+            document.getElementById('rb-date').value = '';
+            loadData();
+            showToast('تم حفظ الصيانة السابقة بنجاح', 'success');
+        };
+
+        // تحديث قائمة الأصول لما يتغير الفرع في تاب الصيانة السابقة
+        document.getElementById('rb-branch').addEventListener('change', (e) => {
+            const branchId = e.target.value;
+            const selA = document.getElementById('rb-asset');
+            selA.innerHTML = '';
+            const assets = allAssets.filter(a => a.branch_id == branchId);
+            assets.forEach(a => {
+                selA.innerHTML += `<option value="${a.id}">${a.name} (${a.code})</option>`;
+            });
+        });
     </script>
 </body>
 </html>
